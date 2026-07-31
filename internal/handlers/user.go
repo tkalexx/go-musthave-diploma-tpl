@@ -25,7 +25,7 @@ func (a *API) Register(w http.ResponseWriter, r *http.Request) {
 
 	hash, err := auth.HashPassword(creds.Password)
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		a.internalError(w, err, "hash password")
 		return
 	}
 
@@ -35,13 +35,13 @@ func (a *API) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		a.internalError(w, err, "create user")
 		return
 	}
 
 	token, err := a.tokens.Create(userID, creds.Login)
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		a.internalError(w, err, "create token")
 		return
 	}
 	a.setAuthCookie(w, token)
@@ -67,7 +67,7 @@ func (a *API) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		a.internalError(w, err, "get user by login")
 		return
 	}
 	if !auth.CheckPassword(user.PasswordHash, creds.Password) {
@@ -77,7 +77,7 @@ func (a *API) Login(w http.ResponseWriter, r *http.Request) {
 
 	token, err := a.tokens.Create(user.ID, user.Login)
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		a.internalError(w, err, "create token")
 		return
 	}
 	a.setAuthCookie(w, token)

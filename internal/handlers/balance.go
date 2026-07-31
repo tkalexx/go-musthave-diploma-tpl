@@ -21,7 +21,7 @@ func (a *API) GetBalance(w http.ResponseWriter, r *http.Request) {
 
 	user, err := a.store.GetUserByID(r.Context(), userID)
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		a.internalError(w, err, "get balance")
 		return
 	}
 	a.writeJSON(w, http.StatusOK, models.Balance{
@@ -58,7 +58,7 @@ func (a *API) Withdraw(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, storage.ErrInsufficientFunds):
 		http.Error(w, "insufficient funds", http.StatusPaymentRequired)
 	case err != nil:
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		a.internalError(w, err, "withdraw")
 	default:
 		w.WriteHeader(http.StatusOK)
 	}
@@ -74,7 +74,7 @@ func (a *API) ListWithdrawals(w http.ResponseWriter, r *http.Request) {
 
 	list, err := a.store.GetWithdrawalsByUser(r.Context(), userID)
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		a.internalError(w, err, "list withdrawals")
 		return
 	}
 	if len(list) == 0 {

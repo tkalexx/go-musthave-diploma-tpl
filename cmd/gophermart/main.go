@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -19,9 +19,12 @@ import (
 const jwtSecret = "gophermart-secret-key"
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+
 	cfg := config.Parse()
 	if cfg.DatabaseURI == "" {
-		log.Fatal("DATABASE_URI / -d is required")
+		slog.Error("DATABASE_URI / -d is required")
+		os.Exit(1)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -29,7 +32,8 @@ func main() {
 
 	store, err := storage.NewPostgres(ctx, cfg.DatabaseURI)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		slog.Error("database", slog.Any("err", err))
+		os.Exit(1)
 	}
 	defer store.Close()
 
@@ -49,9 +53,10 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("gophermart listening on %s", cfg.RunAddress)
+		slog.Info("gophermart listening", slog.String("addr", cfg.RunAddress))
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("http server: %v", err)
+			slog.Error("http server", slog.Any("err", err))
+			os.Exit(1)
 		}
 	}()
 

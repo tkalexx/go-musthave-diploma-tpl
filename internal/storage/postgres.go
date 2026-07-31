@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"database/sql"
+	"embed"
 	"errors"
 	"fmt"
 
@@ -9,17 +11,26 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 
 	"github.com/tkalexx/internal/models"
 )
 
-// Postgres реализует Storage на постгре через pgxpool
+//go:embed migrations/*.sql
+var embedMigrations embed.FS
+
+// Postgres реализует хранилище на постгре через pgxpool
 type Postgres struct {
 	pool *pgxpool.Pool
 }
 
 // NewPostgres создаёт пул соединений и применяет миграции схемы
 func NewPostgres(ctx context.Context, dsn string) (*Postgres, error) {
+	if err := runMigrations(dsn); err != nil {
+		return nil, fmt.Errorf("migrate: %w", err)
+	}
+
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("connect to database: %w", err)
@@ -28,12 +39,7 @@ func NewPostgres(ctx context.Context, dsn string) (*Postgres, error) {
 		pool.Close()
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
-	p := &Postgres{pool: pool}
-	if err := p.migrate(ctx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("migrate: %w", err)
-	}
-	return p, nil
+	return &Postgres{pool: pool}, nil
 }
 
 // Close закрывает пул соединений
@@ -41,39 +47,18 @@ func (p *Postgres) Close() {
 	p.pool.Close()
 }
 
-func (p *Postgres) migrate(ctx context.Context) error {
-	const schema = `
-CREATE TABLE IF NOT EXISTS users (
-    id BIGSERIAL PRIMARY KEY,
-    login TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    current NUMERIC(20, 2) NOT NULL DEFAULT 0,
-    withdrawn NUMERIC(20, 2) NOT NULL DEFAULT 0
-);
+func runMigrations(dsn string) error {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
 
-CREATE TABLE IF NOT EXISTS orders (
-    number TEXT PRIMARY KEY,
-    user_id BIGINT NOT NULL REFERENCES users(id),
-    status TEXT NOT NULL DEFAULT 'NEW',
-    accrual NUMERIC(20, 2),
-    uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_orders_user_id_uploaded_at ON orders (user_id, uploaded_at DESC);
-CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status) WHERE status IN ('NEW', 'PROCESSING');
-
-CREATE TABLE IF NOT EXISTS withdrawals (
-    id BIGSERIAL PRIMARY KEY,
-    user_id BIGINT NOT NULL REFERENCES users(id),
-    order_number TEXT NOT NULL,
-    sum NUMERIC(20, 2) NOT NULL,
-    processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_withdrawals_user_id_processed_at ON withdrawals (user_id, processed_at DESC);
-`
-	_, err := p.pool.Exec(ctx, schema)
-	return err
+	if err := goose.SetDialect("postgres"); err != nil {
+		return err
+	}
+	goose.SetBaseFS(embedMigrations)
+	return goose.Up(db, "migrations")
 }
 
 // CreateUser создаёт пользователя

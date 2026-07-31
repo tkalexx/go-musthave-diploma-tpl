@@ -42,7 +42,7 @@ func (a *API) UploadOrder(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, storage.ErrOrderExistsOther):
 		http.Error(w, "order already uploaded by another user", http.StatusConflict)
 	case err != nil:
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		a.internalError(w, err, "create order")
 	default:
 		w.WriteHeader(http.StatusAccepted)
 	}
@@ -58,7 +58,7 @@ func (a *API) ListOrders(w http.ResponseWriter, r *http.Request) {
 
 	orders, err := a.store.GetOrdersByUser(r.Context(), userID)
 	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		a.internalError(w, err, "list orders")
 		return
 	}
 	if len(orders) == 0 {

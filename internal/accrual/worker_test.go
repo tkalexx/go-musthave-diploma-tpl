@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/tkalexx/internal/models"
-	"github.com/tkalexx/internal/storage"
 )
 
 type workerStore struct {
@@ -18,19 +17,6 @@ type workerStore struct {
 	updates []string
 }
 
-func (s *workerStore) CreateUser(context.Context, string, string) (int64, error) {
-	return 0, nil
-}
-func (s *workerStore) GetUserByLogin(context.Context, string) (*models.User, error) {
-	return nil, storage.ErrUserNotFound
-}
-func (s *workerStore) GetUserByID(context.Context, int64) (*models.User, error) {
-	return nil, storage.ErrUserNotFound
-}
-func (s *workerStore) CreateOrder(context.Context, int64, string) error { return nil }
-func (s *workerStore) GetOrdersByUser(context.Context, int64) ([]models.Order, error) {
-	return nil, nil
-}
 func (s *workerStore) GetUnprocessedOrders(context.Context, int) ([]models.Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -38,17 +24,13 @@ func (s *workerStore) GetUnprocessedOrders(context.Context, int) ([]models.Order
 	copy(out, s.orders)
 	return out, nil
 }
+
 func (s *workerStore) UpdateOrderFromAccrual(_ context.Context, number, status string, _ *float64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.updates = append(s.updates, number+":"+status)
 	return nil
 }
-func (s *workerStore) Withdraw(context.Context, int64, string, float64) error { return nil }
-func (s *workerStore) GetWithdrawalsByUser(context.Context, int64) ([]models.Withdrawal, error) {
-	return nil, nil
-}
-func (s *workerStore) Close() {}
 
 func TestWorkerProcessBatch(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -105,4 +87,50 @@ func TestWorkerRunRespectsCancel(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("worker did not stop")
 	}
+}
+
+func TestWorkerPoolHandlesRateLimit(t *testing.T) {
+	var calls atomicCounter
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.inc()
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	orders := make([]models.Order, 8)
+	for i := range orders {
+		orders[i] = models.Order{Number: string(rune('a' + i)), Status: models.OrderStatusNew}
+	}
+	store := &workerStore{orders: orders}
+	w := NewWorker(store, NewClient(srv.URL))
+	w.poolSize = 4
+
+	start := time.Now()
+	w.processBatch(context.Background())
+	elapsed := time.Since(start)
+
+	if elapsed < time.Second {
+		t.Fatalf("expected pause for Retry-After, elapsed %s", elapsed)
+	}
+	if calls.get() == 0 {
+		t.Fatal("expected at least one accrual call")
+	}
+}
+
+type atomicCounter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *atomicCounter) inc() {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
+}
+
+func (c *atomicCounter) get() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
 }

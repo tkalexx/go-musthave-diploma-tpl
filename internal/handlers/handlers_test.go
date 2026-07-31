@@ -99,14 +99,6 @@ func (m *memStore) GetOrdersByUser(_ context.Context, userID int64) ([]models.Or
 	return out, nil
 }
 
-func (m *memStore) GetUnprocessedOrders(context.Context, int) ([]models.Order, error) {
-	return nil, nil
-}
-
-func (m *memStore) UpdateOrderFromAccrual(context.Context, string, string, *float64) error {
-	return nil
-}
-
 func (m *memStore) Withdraw(_ context.Context, userID int64, orderNumber string, sum float64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -139,8 +131,6 @@ func (m *memStore) GetWithdrawalsByUser(_ context.Context, userID int64) ([]mode
 	}
 	return out, nil
 }
-
-func (m *memStore) Close() {}
 
 func TestRegisterAndLogin(t *testing.T) {
 	store := newMemStore()
